@@ -9,6 +9,7 @@ import * as P from "../api/Parameters.ts";
 import * as S from "../Schemas.ts";
 import { makeHostContract } from "../contract.ts";
 import { defineFeature } from "../experimental/defineFeature.ts";
+import { notebookTags } from "./notebook-tags.ts";
 
 const { referencePolicy } = Host;
 const stable = OpenApi.fromApi(Host.Api, { referencePolicy });
@@ -176,4 +177,28 @@ it("composes an endpoint-only feature alongside analysis", () => {
     OpenApi.fromApi(Api, { referencePolicy }).paths[path].post?.security,
   ).toEqual([{ hostToken: [] }]);
   expect(stable.paths).not.toHaveProperty(path);
+});
+
+it("carries an extension record only on the opted-in notebook stream", () => {
+  const { Api } = makeHostContract([notebookTags]);
+  const doc = OpenApi.fromApi(Api, { referencePolicy });
+  const path = "/extensions/marimo.tags/notebooks/{notebook_id}";
+  expect(doc.paths[path].put?.operationId).toBe(
+    "notebook.extensions.tags.replace",
+  );
+  const event = { $ref: "#/components/schemas/MarimoTagsEvent" };
+  expect(doc.components.schemas.NotebookStreamEvent.anyOf).toContainEqual(
+    event,
+  );
+  expect(doc.components.schemas.CatalogStreamEvent.anyOf).not.toContainEqual(
+    event,
+  );
+  for (const portable of [stable, experimental]) {
+    expect(Object.keys(portable.paths)).not.toContainEqual(
+      expect.stringMatching(/^\/extensions\/marimo\./),
+    );
+    expect(portable.components.schemas.ObjectKind.enum).not.toContainEqual(
+      expect.stringMatching(/^marimo\./),
+    );
+  }
 });
