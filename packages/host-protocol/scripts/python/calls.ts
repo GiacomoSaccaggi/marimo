@@ -15,10 +15,15 @@ const wire = (schema: Schema.Top): Representation =>
     .representation;
 
 /** The Python type for the few shapes a request part or a response takes. */
-function type(representation: Representation): string {
+function type(
+  representation: Representation,
+  local?: ReadonlySet<string>,
+): string {
   switch (representation._tag) {
     case "Reference":
-      return `protocol.${representation.$ref}`;
+      return local?.has(representation.$ref)
+        ? representation.$ref
+        : `protocol.${representation.$ref}`;
     case "String":
       return "str";
     case "Null":
@@ -125,8 +130,10 @@ function part(name: string, members: ReadonlyArray<Field>): string {
   return `class ${name}(msgspec.Struct, frozen=True):\n${indent(lines.join("\n"), 1)}\n`;
 }
 
-function operation(op: Operation): string {
-  const self = `${op.group}.${op.name}`;
+export function operation(
+  op: Operation,
+  self = `${op.group}.${op.name}`,
+): string {
   return [
     `class ${op.name}:`,
     indent(
@@ -158,11 +165,9 @@ function operation(op: Operation): string {
 }
 
 /** Write the module for the endpoints that `reflect` visits. */
-export function calls(
-  reflect: (visit: Parameters<typeof HttpApi.reflect>[1]) => void,
-  options: { readonly command: string },
-): string {
-  const { command } = options;
+type Reflect = (visit: Parameters<typeof HttpApi.reflect>[1]) => void;
+
+export function operations(reflect: Reflect, local?: ReadonlySet<string>) {
   const groups = new Map<string, Array<Operation>>();
   const collect: Parameters<typeof HttpApi.reflect>[1] = {
     onGroup: ({ group }) => {
@@ -181,7 +186,7 @@ export function calls(
         return;
       }
       const bodies = [...endpoint.payload.values()].flatMap(({ schemas }) =>
-        [...schemas].map((schema) => type(wire(schema))),
+        [...schemas].map((schema) => type(wire(schema), local)),
       );
       if (bodies.length > 1) {
         throw new Error(`${endpoint.identifier} takes more than one body`);
@@ -189,7 +194,7 @@ export function calls(
       const replies = new Map<string, Array<number>>();
       for (const [status, schemas] of successes) {
         for (const schema of schemas) {
-          const body = type(wire(schema));
+          const body = type(wire(schema), local);
           replies.set(body, [...(replies.get(body) ?? []), status]);
         }
       }
@@ -223,9 +228,17 @@ export function calls(
   };
   reflect(collect);
 
-  const served = [...groups]
+  return [...groups]
     .map(([name, operations]) => ({ name, operations }))
     .filter(({ operations }) => operations.length > 0);
+}
+
+export function calls(
+  reflect: Reflect,
+  options: { readonly command: string },
+): string {
+  const { command } = options;
+  const served = operations(reflect);
   const all = served.flatMap(({ name, operations }) =>
     operations.map((op) => `${name}.${op.name}`),
   );
@@ -267,7 +280,7 @@ ${served
       `class ${name}:`,
       indent(
         [
-          ...operations.map(operation),
+          ...operations.map((op) => operation(op)),
           "class Handlers(Protocol[_ContextT_contra]):",
           indent(
             operations

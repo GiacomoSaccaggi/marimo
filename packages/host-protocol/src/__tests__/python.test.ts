@@ -6,11 +6,30 @@ import * as Host from "../Host.ts";
 import { calls } from "../../scripts/python/calls.ts";
 import { events } from "../../scripts/python/events.ts";
 import { models } from "../../scripts/python/models.ts";
+import { extensionModule } from "../../scripts/python/extension.ts";
+import { Host as ExperimentalHost } from "../experimental.ts";
+import { notebookTags } from "./notebook-tags.ts";
 
 const options = { command: "make codegen" };
 const component = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const written = (schemas: Record<string, unknown>) =>
   models({ components: { schemas } }, options);
+
+it("generates distinct calls for multiple endpoints on a notebook extension", () => {
+  const portable = OpenApi.fromApi(ExperimentalHost.Api, {
+    referencePolicy: Host.referencePolicy,
+  });
+  const source = extensionModule(
+    notebookTags,
+    new Set(Object.keys(portable.components.schemas)),
+    options.command,
+  );
+  expect(source).toContain("Call: TypeAlias = Replace.Call | Clear.Call");
+  expect(source).toContain(
+    'PATH: Final = "/extensions/marimo.tags/notebooks/{notebook_id}/clear"',
+  );
+  expect(source).toContain("def snapshot(self) -> NotebookTags | None");
+});
 
 it("writes an object as a frozen struct with required fields first", () => {
   const source = written({
