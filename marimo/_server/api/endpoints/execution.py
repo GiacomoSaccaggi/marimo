@@ -31,7 +31,6 @@ from marimo._server.models.models import (
     KernelStatusResponse,
     ModelRequest,
     PdbInputReplyRequest,
-    SetBreakpointsRequest,
     SuccessResponse,
 )
 from marimo._server.router import APIRouter
@@ -450,57 +449,6 @@ async def reply_pdb(*, request: Request) -> BaseResponse:
         raise HTTPException(409, "This debugger prompt is no longer pending.")
     session.reply_input(InputReply(body.input_id, body.value))
     session.session_view.pending_pdb_input = None
-    return SuccessResponse()
-
-
-@router.post("/pdb/breakpoints")
-@requires("edit")
-async def set_breakpoints(
-    *,
-    request: Request,
-) -> BaseResponse:
-    """
-    parameters:
-        - in: header
-          name: Marimo-Session-Id
-          schema:
-            type: string
-          required: true
-    requestBody:
-        content:
-            application/json:
-                schema:
-                    $ref: "#/components/schemas/SetBreakpointsRequest"
-    responses:
-        200:
-            description: Set the live debugger's breakpoints for the session.
-            content:
-                application/json:
-                    schema:
-                        $ref: "#/components/schemas/SuccessResponse"
-    """
-    from marimo._server.extensions.breakpoints import _generated as api
-
-    state = AppState(request)
-    body = await parse_request(request, cls=SetBreakpointsRequest)
-    enforce_consumer_capability(state, body.as_command())
-    notebook = state.notebook_for_session(state.require_current_session())
-    if notebook is None or state.host_context is None:
-        return await dispatch_control_request(request, body.as_command())
-    handlers = await state.host_context.bridge.extensions(notebook.id)
-    await handlers.breakpoints.replace(
-        api.Replace.Call(
-            params=api.Replace.Params(notebook_id=notebook.id),
-            headers=api.Replace.Headers(idempotency_key=str(uuid4())),
-            body=api.ReplaceBreakpointsRequest(
-                cells={
-                    cell: tuple(lines)
-                    for cell, lines in body.breakpoints.items()
-                }
-            ),
-        ),
-        None,
-    )
     return SuccessResponse()
 
 
