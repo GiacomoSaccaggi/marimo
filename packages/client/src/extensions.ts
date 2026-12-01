@@ -6,5 +6,7 @@ import type { bindNotebookExtension } from "./request.ts";
 export function notebookExtensions(
   bind: ReturnType<typeof bindNotebookExtension>,
 ) {
-  return {};
+  return {
+    breakpoints: { replace: bind("notebook.extensions.breakpoints.replace") },
+  };
 }
