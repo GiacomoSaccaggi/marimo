@@ -479,7 +479,29 @@ async def set_breakpoints(
                     schema:
                         $ref: "#/components/schemas/SuccessResponse"
     """
-    return await dispatch_control_request(request, SetBreakpointsRequest)
+    from marimo._server.extensions.breakpoints import _generated as api
+
+    state = AppState(request)
+    body = await parse_request(request, cls=SetBreakpointsRequest)
+    enforce_consumer_capability(state, body.as_command())
+    notebook = state.notebook_for_session(state.require_current_session())
+    if notebook is None or state.host_context is None:
+        return await dispatch_control_request(request, body.as_command())
+    handlers = await state.host_context.bridge.extensions(notebook.id)
+    await handlers.breakpoints.replace(
+        api.Replace.Call(
+            params=api.Replace.Params(notebook_id=notebook.id),
+            headers=api.Replace.Headers(idempotency_key=str(uuid4())),
+            body=api.ReplaceBreakpointsRequest(
+                cells={
+                    cell: tuple(lines)
+                    for cell, lines in body.breakpoints.items()
+                }
+            ),
+        ),
+        None,
+    )
+    return SuccessResponse()
 
 
 @router.post("/restart_session")

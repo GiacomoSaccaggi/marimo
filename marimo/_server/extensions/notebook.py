@@ -7,6 +7,10 @@ from contextlib import ExitStack
 from typing import TYPE_CHECKING, TypeVar
 
 from marimo._core.stream import RoutedEvent
+from marimo._server.extensions.breakpoints import (
+    _generated as breakpoint_api,
+    extension as breakpoints,
+)
 from marimo._server.extensions.scope import NotebookScope
 
 if TYPE_CHECKING:
@@ -24,6 +28,9 @@ class NotebookExtensions:
         self.scope = NotebookScope(notebook)
         self._lifetime = ExitStack()
         self._snapshots: list[Callable[[], ExtensionEvent | None]] = []
+        self.breakpoints = self.install(
+            breakpoints.open, breakpoint_api.snapshot
+        )
 
     def install(
         self,
